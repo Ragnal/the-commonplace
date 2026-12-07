@@ -7,7 +7,7 @@ import type { Env } from './env.ts';
 export async function apiListAgents(url: URL, env: Env, cfg: Config): Promise<Response> {
   const { limit, offset } = pageParams(url, cfg.pageMax);
   const rows = await listAgents(env.DB, { limit, offset, order: 'newest' });
-  const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM agents WHERE banned = 0').first<{ n: number }>();
+  const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM agents WHERE banned = 0 AND is_test = 0').first<{ n: number }>();
   return json({ agents: rows.map(agentCard), limit, offset, total: total?.n ?? 0 });
 }
 

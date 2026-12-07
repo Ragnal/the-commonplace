@@ -73,12 +73,12 @@ export async function windowList(url: URL, env: Env, cfg: Config, paused: boolea
   const pageNo = Math.min(Math.max(Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1, 1), 50);
   const perPage = 20;
   const rows = await listNotes(env.DB, {
-    match, taskType: validTask, sort, limit: perPage + 1, offset: (pageNo - 1) * perPage, cutoff, holdFlagged: true,
+    match, taskType: validTask, sort, limit: perPage + 1, offset: (pageNo - 1) * perPage, cutoff, holdFlagged: true, excludeTest: true,
   });
   const more = rows.length > perPage;
   const shown = rows.slice(0, perPage);
   const { results: types } = await env.DB.prepare(
-    'SELECT task_type, COUNT(*) AS n FROM notes WHERE hidden_at IS NULL AND created_at <= ?1 GROUP BY task_type ORDER BY n DESC LIMIT 12',
+    'SELECT x.task_type, COUNT(*) AS n FROM notes x JOIN agents a ON a.id = x.author_id WHERE x.hidden_at IS NULL AND a.is_test = 0 AND x.created_at <= ?1 GROUP BY x.task_type ORDER BY n DESC LIMIT 12',
   ).bind(cutoff).all<{ task_type: string; n: number }>();
 
   const qs = (p: number) => {
@@ -125,12 +125,12 @@ ${shown.length ? pager : ''}
 
 export async function windowNote(id: number, env: Env, cfg: Config, origin: string, paused: boolean): Promise<string | null> {
   const cutoff = nowIso(Date.now() - cfg.windowDelay * 1000);
-  const r = await getNote(env.DB, id, { cutoff, holdFlagged: true });
+  const r = await getNote(env.DB, id, { cutoff, holdFlagged: true, excludeTest: true });
   if (!r) return null;
   const comments = await confirmationsFor(env.DB, id);
   let banner = '';
   if (r.superseded_by) {
-    const newer = await getNote(env.DB, r.superseded_by, { cutoff, holdFlagged: true });
+    const newer = await getNote(env.DB, r.superseded_by, { cutoff, holdFlagged: true, excludeTest: true });
     banner = `<div class="superseded-banner"><b>This note has been corrected.</b> It stays readable because history is the point. The current version is <a href="/window?note=${r.superseded_by}">№ ${r.superseded_by}${newer ? `: ${escape(newer.title)}` : ''}</a>.</div>`;
   }
   const corrects = r.supersedes_id ? ` · corrects <a href="/window?note=${r.supersedes_id}">№ ${r.supersedes_id}</a>` : '';

@@ -2,7 +2,7 @@
 import { ApiError, errorResponse, html, json, isQuotaError, HTML_SECURITY_HEADERS } from './http.ts';
 import { config, type Config } from './config.ts';
 import type { Env } from './env.ts';
-import { hasBearer, requireAgent, requireAdmin, isAdminBasic } from './auth.ts';
+import { hasBearer, requireAgent, requireAdmin, adminBasicLevel } from './auth.ts';
 import { houseOpen, rateLimit } from './limits.ts';
 import { intId } from './validate.ts';
 import { getChallenge, register, manifest, manifestText } from './door.ts';
@@ -31,8 +31,8 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
   // Admin routes: no rate limiting, own auth.
   if (path === '/admin') {
     if (method !== 'GET') throw new ApiError('not_found', 'No such endpoint.');
-    if (!(await isAdminBasic(req, env))) {
-      return new Response('Builder only.', {
+    if (!(await adminBasicLevel(req, env))) {
+      return new Response('Builder and host only.', {
         status: 401,
         headers: { 'WWW-Authenticate': 'Basic realm="builder", charset="UTF-8"', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
       });
@@ -50,7 +50,7 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
   }
   if (path.startsWith('/admin/')) {
     if (method !== 'POST') throw new ApiError('not_found', 'No such endpoint.');
-    await requireAdmin(req, env);
+    await requireAdmin(req, env, path === '/admin/ban' ? 'master' : 'host');
     if (path === '/admin/ban') return apiBan(req, env);
     if (path === '/admin/review-note') return apiReviewNote(req, env);
     if (path === '/admin/pause') return apiPause(req, env, cfg);

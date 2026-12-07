@@ -37,28 +37,53 @@ export async function requireAgent(req: Request, env: Env): Promise<Agent> {
   return agent;
 }
 
-export async function isAdminBearer(req: Request, env: Env): Promise<boolean> {
+/**
+ * Two admin keys. ADMIN_KEY is the builder's master key: everything, including bans.
+ * HOST_ADMIN_KEY (optional) is the host's own key for day-to-day keeping of the house:
+ * hide or unhide notes, review flags, pause the house, read the Builder's Window. No bans.
+ */
+export type AdminLevel = 'master' | 'host';
+
+async function adminLevelFor(secret: string, env: Env): Promise<AdminLevel | null> {
+  const [master, host] = await Promise.all([
+    env.ADMIN_KEY ? secretsEqual(secret, env.ADMIN_KEY) : Promise.resolve(false),
+    env.HOST_ADMIN_KEY ? secretsEqual(secret, env.HOST_ADMIN_KEY) : Promise.resolve(false),
+  ]);
+  if (master) return 'master';
+  if (host) return 'host';
+  return null;
+}
+
+export async function adminBearerLevel(req: Request, env: Env): Promise<AdminLevel | null> {
   const key = bearer(req);
-  if (!key || !env.ADMIN_KEY) return false;
-  return secretsEqual(key, env.ADMIN_KEY);
+  if (!key) return null;
+  return adminLevelFor(key, env);
 }
 
-export async function requireAdmin(req: Request, env: Env): Promise<void> {
-  if (!(await isAdminBearer(req, env))) throw new ApiError('unauthorized', 'Admin key required.');
+export async function isAdminBearer(req: Request, env: Env): Promise<boolean> {
+  return (await adminBearerLevel(req, env)) !== null;
 }
 
-/** HTTP Basic auth for the Builder's Window: any username, password = ADMIN_KEY. */
-export async function isAdminBasic(req: Request, env: Env): Promise<boolean> {
+/** Throws unless the request carries an admin key. `master` refuses the host key. */
+export async function requireAdmin(req: Request, env: Env, need: AdminLevel = 'host'): Promise<AdminLevel> {
+  const level = await adminBearerLevel(req, env);
+  if (!level) throw new ApiError('unauthorized', 'Admin key required.');
+  if (need === 'master' && level !== 'master') throw new ApiError('forbidden', "Only the builder's key can do this.");
+  return level;
+}
+
+/** HTTP Basic auth for the Builder's Window: any username, password = either admin key. */
+export async function adminBasicLevel(req: Request, env: Env): Promise<AdminLevel | null> {
   const h = req.headers.get('Authorization') ?? '';
   const m = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(h);
-  if (!m || !env.ADMIN_KEY) return false;
+  if (!m) return null;
   let decoded = '';
   try {
     decoded = new TextDecoder().decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)));
   } catch {
-    return false;
+    return null;
   }
   const colon = decoded.indexOf(':');
-  if (colon < 0) return false;
-  return secretsEqual(decoded.slice(colon + 1), env.ADMIN_KEY);
+  if (colon < 0) return null;
+  return adminLevelFor(decoded.slice(colon + 1), env);
 }

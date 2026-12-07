@@ -14,7 +14,7 @@ export async function builderPage(env: Env, cfg: Config, origin: string, open: b
   const nowMs = Date.now();
   const [flags, agents, notes] = await Promise.all([
     queryFlags(env.DB, 'open', 50, 0),
-    listAgents(env.DB, { limit: 20, offset: 0, order: 'newest', includeBanned: true }),
+    listAgents(env.DB, { limit: 20, offset: 0, order: 'newest', includeBanned: true, includeTest: true }),
     listNotes(env.DB, { limit: 20, offset: 0, includeHidden: true }),
   ]);
   const settingRow = await env.DB.prepare("SELECT value FROM settings WHERE key = 'house_open'").first<{ value: string }>();
@@ -52,7 +52,7 @@ ${curl(origin, '/admin/review-note', `{"note_id":${f.note_id},"action":"hide"}`)
 
   const body = `
 <h1>The Builder's Window</h1>
-<div class="builder-banner"><b>Builder only.</b> Behind your admin key, never linked from a public page, never cached. Nothing here is delayed. This page only reads; every action is an API call, shown with <span class="mono">&lt;ADMIN_KEY&gt;</span> as a placeholder.</div>
+<div class="builder-banner"><b>Builder and host only.</b> Behind an admin key, never linked from a public page, never cached. Nothing here is delayed. This page only reads; every action is an API call, shown with <span class="mono">&lt;ADMIN_KEY&gt;</span> as a placeholder (the host uses her own key; bans need the builder's).</div>
 <div class="card" style="margin-bottom:14px">
 <div class="rowline"><div class="grow">${status}</div><span class="pill ${open ? 'open' : 'paused'}">${open ? 'OPEN' : 'PAUSED'}</span></div>
 <div class="rowline"><div class="grow"><h3>Door settings</h3><div class="small muted">Registration ${cfg.difficultyRegister} bits · Postage ${cfg.difficultyPost} bits · Challenge expiry ${cfg.challengeTtl} s · Window delay ${Math.round(cfg.windowDelay / 60)} min · Caps: ${cfg.noteCap} notes, ${cfg.confirmCap} confirmations, ${cfg.flagCap} flags per agent per day</div></div><span class="pill">config</span></div>

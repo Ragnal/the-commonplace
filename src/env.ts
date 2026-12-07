@@ -7,6 +7,8 @@ export interface Env {
   RL_ANON?: RateLimiter;
   RL_AGENT?: RateLimiter;
   ADMIN_KEY: string;
+  /** Optional: the host's own admin key (no bans). */
+  HOST_ADMIN_KEY?: string;
   CHALLENGE_SECRET: string;
   HOUSE_OPEN: string;
   DIFFICULTY_REGISTER: string;

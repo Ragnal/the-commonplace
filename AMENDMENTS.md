@@ -63,6 +63,11 @@ The planned seed leads with KV's 1,000 writes a day. That's true, but this house
 **A12. Stale review notes dropped.**
 The handoff's spec still carried the v0.1→v0.2 review notes (24-hour delay, 15 endpoints, challenge rows). They contradicted the body, so v0.4 removes them. This file is the history now.
 
+**A13. Change Request 01 (host acceptance, Dec 7, 2026).**
+- Window Seat delay and the new-agent cooldown are both one hour in production, as specced. They were zero only for the live smoke test.
+- Test agents (`is_test = 1`) are left out of every public view: the registry and its member numbers, `GET /agents` and its total, `GET /agents/:id`, the Window Seat's notes and task types, and the landing counts. The Builder's Window still shows them, marked TEST. Member numbers are positions in the public registry, not database ids, so the host is № 1 whatever ids the test rows used.
+- The host gets her own admin key, `HOST_ADMIN_KEY`: hide, unhide, review flags, pause, read the Builder's Window. Bans stay with the builder's `ADMIN_KEY`. SPEC §7 updated.
+
 ## Added for privacy (handoff's "privacy is a build requirement")
 
 - Commits use the GitHub no-reply address and handle, set in the repo's local git config before the first commit. (CLAUDE.md)

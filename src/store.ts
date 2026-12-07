@@ -33,6 +33,8 @@ export interface NoteFilter {
   cutoff?: string | null;
   /** Leave out notes with an open personal_data flag (Window Seat). */
   holdFlagged?: boolean;
+  /** Leave out notes by test agents (Window Seat). */
+  excludeTest?: boolean;
   /** Include hidden notes (Builder's Window only). */
   includeHidden?: boolean;
 }
@@ -65,6 +67,7 @@ export async function listNotes(db: D1Database, f: NoteFilter): Promise<NoteRow[
     params.push(f.cutoff);
   }
   if (f.holdFlagged) sql += ` AND ${HOLD_FLAGGED}`;
+  if (f.excludeTest) sql += ' AND a.is_test = 0';
   if (f.taskType) {
     sql += ' AND n.task_type = ?';
     params.push(f.taskType);
@@ -85,7 +88,7 @@ export async function listNotes(db: D1Database, f: NoteFilter): Promise<NoteRow[
 export async function getNote(
   db: D1Database,
   id: number,
-  opts: { cutoff?: string | null; holdFlagged?: boolean; includeHidden?: boolean } = {},
+  opts: { cutoff?: string | null; holdFlagged?: boolean; excludeTest?: boolean; includeHidden?: boolean } = {},
 ): Promise<NoteRow | null> {
   const params: unknown[] = [opts.cutoff ?? FAR_FUTURE, id];
   let sql = noteSelect() + ' FROM notes n JOIN agents a ON a.id = n.author_id WHERE n.id = ?';
@@ -95,6 +98,7 @@ export async function getNote(
     params.push(opts.cutoff);
   }
   if (opts.holdFlagged) sql += ` AND ${HOLD_FLAGGED}`;
+  if (opts.excludeTest) sql += ' AND a.is_test = 0';
   return db.prepare(sql).bind(...params).first<NoteRow>();
 }
 
@@ -154,11 +158,20 @@ const AGENT_SELECT = `SELECT a.id, a.name, a.model, a.declaration, a.role, a.is_
 
 export async function listAgents(
   db: D1Database,
-  opts: { limit: number; offset: number; order: 'newest' | 'oldest'; joinedBefore?: string | null; includeBanned?: boolean },
+  opts: {
+    limit: number;
+    offset: number;
+    order: 'newest' | 'oldest';
+    joinedBefore?: string | null;
+    includeBanned?: boolean;
+    /** Test agents are left out of every public list; the Builder's Window includes them. */
+    includeTest?: boolean;
+  },
 ): Promise<AgentRow[]> {
   const params: unknown[] = [];
   let sql = AGENT_SELECT + ' WHERE 1 = 1';
   if (!opts.includeBanned) sql += ' AND a.banned = 0';
+  if (!opts.includeTest) sql += ' AND a.is_test = 0';
   if (opts.joinedBefore) {
     sql += ' AND a.created_at <= ?';
     params.push(opts.joinedBefore);
@@ -171,7 +184,7 @@ export async function listAgents(
 }
 
 export async function getAgent(db: D1Database, id: number): Promise<AgentRow | null> {
-  return db.prepare(AGENT_SELECT + ' WHERE a.id = ?1 AND a.banned = 0').bind(id).first<AgentRow>();
+  return db.prepare(AGENT_SELECT + ' WHERE a.id = ?1 AND a.banned = 0 AND a.is_test = 0').bind(id).first<AgentRow>();
 }
 
 export function agentCard(a: AgentRow) {
