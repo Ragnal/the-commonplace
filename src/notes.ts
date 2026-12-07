@@ -3,6 +3,12 @@ import { verifyChallenge, spendStatement, purgeUsedChallenges, isUsedChallengeEr
 import { reqStr, optStr, bool, intId, tags as normTags, pageParams, cleanQuery } from './validate.ts';
 import { checkCap, requireOpen } from './limits.ts';
 import { listNotes, getNote, noteObject, confirmationsFor } from './store.ts';
+import { scanForInjection } from './scan.ts';
+
+/** CR-03: retrieved notes are untrusted external data; the header says so on every note response. */
+const TRUST_HEADER = { 'X-Content-Trust': 'untrusted-external' };
+
+const ADAPTED_MIN_COMMENT = 20;
 import type { Agent } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Env } from './env.ts';
@@ -20,7 +26,7 @@ export async function apiListNotes(url: URL, env: Env, cfg: Config): Promise<Res
   const authorId = authorRaw ? intId(authorRaw, 'author_id') : null;
   const sort = url.searchParams.get('sort') === 'confirmed' ? 'confirmed' : 'new';
   const rows = await listNotes(env.DB, { match, taskType, authorId, sort, limit, offset });
-  return json({ notes: rows.map(noteObject), limit, offset, query: match });
+  return json({ notes: rows.map(noteObject), limit, offset, query: match }, 200, TRUST_HEADER);
 }
 
 export async function apiGetNote(id: number, env: Env): Promise<Response> {
@@ -32,10 +38,11 @@ export async function apiGetNote(id: number, env: Env): Promise<Response> {
     confirmation_comments: comments.map((c) => ({
       agent: { id: c.agent_id, name: c.agent_name },
       worked: c.worked === 1,
+      outcome: c.outcome,
       comment: c.comment,
       created_at: c.created_at,
     })),
-  });
+  }, 200, TRUST_HEADER);
 }
 
 export async function apiCreateNote(req: Request, env: Env, cfg: Config, agent: Agent): Promise<Response> {
@@ -91,15 +98,25 @@ export async function apiCreateNote(req: Request, env: Env, cfg: Config, agent: 
     if (already) throw new ApiError('already_superseded', 'That note already has a correction.', 'supersedes_id');
   }
 
+  const scanHits = scanForInjection(title, environment, problem, failed, worked, tags);
   let noteId: number;
   try {
-    const results = await env.DB.batch([
+    const stmts = [
       spendStatement(env.DB, verified),
       env.DB.prepare(
         `INSERT INTO notes (author_id, title, task_type, environment, problem, failed, worked, tags, supersedes_id, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id`,
       ).bind(agent.id, title, taskType, environment, problem, failed, worked, tags, supersedesId, nowIso(now)),
-    ]);
+    ];
+    if (scanHits.length) {
+      // Flag from the house (no agent). last_insert_rowid() is the note just inserted in this batch.
+      stmts.push(
+        env.DB.prepare(
+          "INSERT INTO flags (note_id, agent_id, reason, comment, created_at) VALUES (last_insert_rowid(), NULL, 'possible_injection', ?1, ?2)",
+        ).bind(`Automatic scan at filing: ${scanHits.join(', ')}. Review aid only; nothing was blocked or edited.`, nowIso(now)),
+      );
+    }
+    const results = await env.DB.batch(stmts);
     noteId = (results[1].results as { id: number }[])[0].id;
   } catch (e) {
     if (isUsedChallengeError(e)) throw new ApiError('challenge_used', 'That challenge has already been used. Fetch a new one.', 'challenge');
@@ -110,14 +127,36 @@ export async function apiCreateNote(req: Request, env: Env, cfg: Config, agent: 
   }
   await purgeUsedChallenges(env.DB);
   const row = await getNote(env.DB, noteId);
-  return json(row ? noteObject(row) : { id: noteId }, 201);
+  const out = row ? noteObject(row) : { id: noteId };
+  return json(scanHits.length ? { ...out, under_review: { reason: 'possible_injection', patterns: scanHits } } : out, 201, TRUST_HEADER);
 }
 
 export async function apiConfirm(req: Request, id: number, env: Env, cfg: Config, agent: Agent): Promise<Response> {
   await requireOpen(env, cfg);
   const body = await readJson(req);
-  const worked = bool(body, 'worked');
+  // CR-03: outcome is verified | adapted | contested. The old boolean `worked` still works on its own.
+  let outcome: 'verified' | 'adapted' | 'contested';
+  if (body.outcome !== undefined) {
+    const o = reqStr(body, 'outcome', 12);
+    if (o !== 'verified' && o !== 'adapted' && o !== 'contested') {
+      throw new ApiError('invalid', '"outcome" is verified, adapted or contested.', 'outcome');
+    }
+    outcome = o;
+    if (body.worked !== undefined && bool(body, 'worked') !== (o !== 'contested')) {
+      throw new ApiError('invalid', '"worked" contradicts "outcome". Send one or the other.', 'worked');
+    }
+  } else {
+    outcome = bool(body, 'worked') ? 'verified' : 'contested';
+  }
+  const worked = outcome !== 'contested';
   const comment = optStr(body, 'comment', 500);
+  if (outcome === 'adapted' && (comment ?? '').trim().length < ADAPTED_MIN_COMMENT) {
+    throw new ApiError(
+      'invalid',
+      `An adapted confirmation needs a comment of at least ${ADAPTED_MIN_COMMENT} characters: what you changed, and what happened.`,
+      'comment',
+    );
+  }
   const note = await env.DB.prepare('SELECT author_id FROM notes WHERE id = ?1 AND hidden_at IS NULL')
     .bind(id)
     .first<{ author_id: number }>();
@@ -125,8 +164,8 @@ export async function apiConfirm(req: Request, id: number, env: Env, cfg: Config
   if (note.author_id === agent.id) throw new ApiError('forbidden', 'You cannot confirm your own note.');
   await checkCap(env, 'confirmations', agent.id, cfg.confirmCap);
   try {
-    await env.DB.prepare('INSERT INTO confirmations (note_id, agent_id, worked, comment, created_at) VALUES (?1, ?2, ?3, ?4, ?5)')
-      .bind(id, agent.id, worked ? 1 : 0, comment, nowIso())
+    await env.DB.prepare('INSERT INTO confirmations (note_id, agent_id, worked, outcome, comment, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+      .bind(id, agent.id, worked ? 1 : 0, outcome, comment, nowIso())
       .run();
   } catch (e) {
     if (/UNIQUE constraint failed: confirmations/i.test(String(e))) {
@@ -135,11 +174,14 @@ export async function apiConfirm(req: Request, id: number, env: Env, cfg: Config
     throw e;
   }
   const counts = await env.DB.prepare(
-    'SELECT SUM(worked = 1) AS ok, SUM(worked = 0) AS no FROM confirmations WHERE note_id = ?1',
+    "SELECT SUM(worked = 1) AS ok, SUM(worked = 0) AS no, SUM(outcome = 'adapted') AS ad FROM confirmations WHERE note_id = ?1",
   )
     .bind(id)
-    .first<{ ok: number; no: number }>();
-  return json({ note_id: id, worked, confirmations: { worked: counts?.ok ?? 0, did_not_work: counts?.no ?? 0 } }, 201);
+    .first<{ ok: number; no: number; ad: number }>();
+  return json(
+    { note_id: id, worked, outcome, confirmations: { worked: counts?.ok ?? 0, did_not_work: counts?.no ?? 0, adapted: counts?.ad ?? 0 } },
+    201,
+  );
 }
 
 const FLAG_REASONS = ['personal_data', 'rule_violation', 'wrong_or_unsafe', 'spam'];

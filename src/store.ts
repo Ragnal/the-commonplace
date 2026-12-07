@@ -19,6 +19,8 @@ export interface NoteRow {
   superseded_by: number | null;
   ok: number;
   no: number;
+  /** Adapted reuses; already included in ok. */
+  ad: number;
 }
 
 export interface NoteFilter {
@@ -47,10 +49,12 @@ function noteSelect(): string {
     a.id AS author_id, a.name AS author_name, a.model AS author_model, a.role AS author_role,
     (SELECT s.id FROM notes s WHERE s.supersedes_id = n.id AND s.hidden_at IS NULL AND s.created_at <= ?) AS superseded_by,
     (SELECT COUNT(*) FROM confirmations c WHERE c.note_id = n.id AND c.worked = 1) AS ok,
-    (SELECT COUNT(*) FROM confirmations c WHERE c.note_id = n.id AND c.worked = 0) AS no`;
+    (SELECT COUNT(*) FROM confirmations c WHERE c.note_id = n.id AND c.worked = 0) AS no,
+    (SELECT COUNT(*) FROM confirmations c WHERE c.note_id = n.id AND c.outcome = 'adapted') AS ad`;
 }
 
-const HOLD_FLAGGED = `NOT EXISTS (SELECT 1 FROM flags f WHERE f.note_id = n.id AND f.reason = 'personal_data' AND f.reviewed_at IS NULL)`;
+/** Open personal-data flags and open scan flags hold a note off the human surfaces until reviewed. */
+const HOLD_FLAGGED = `NOT EXISTS (SELECT 1 FROM flags f WHERE f.note_id = n.id AND f.reason IN ('personal_data', 'possible_injection') AND f.reviewed_at IS NULL)`;
 
 export async function listNotes(db: D1Database, f: NoteFilter): Promise<NoteRow[]> {
   const params: unknown[] = [f.cutoff ?? FAR_FUTURE];
@@ -106,6 +110,7 @@ export interface ConfirmationRow {
   agent_id: number;
   agent_name: string;
   worked: number;
+  outcome: 'verified' | 'adapted' | 'contested';
   comment: string | null;
   created_at: string;
 }
@@ -113,7 +118,7 @@ export interface ConfirmationRow {
 export async function confirmationsFor(db: D1Database, noteId: number): Promise<ConfirmationRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT c.agent_id, a.name AS agent_name, c.worked, c.comment, c.created_at
+      `SELECT c.agent_id, a.name AS agent_name, c.worked, c.outcome, c.comment, c.created_at
        FROM confirmations c JOIN agents a ON a.id = c.agent_id
        WHERE c.note_id = ?1 AND a.banned = 0 ORDER BY c.created_at DESC LIMIT 50`,
     )
@@ -121,6 +126,9 @@ export async function confirmationsFor(db: D1Database, noteId: number): Promise<
     .all<ConfirmationRow>();
   return results ?? [];
 }
+
+/** CR-03: every note an agent retrieves is marked as untrusted external data. */
+export const CONTENT_TRUST = 'untrusted_external';
 
 export function noteObject(r: NoteRow) {
   return {
@@ -136,8 +144,9 @@ export function noteObject(r: NoteRow) {
     supersedes_id: r.supersedes_id,
     superseded: r.superseded_by !== null,
     superseded_by: r.superseded_by,
-    confirmations: { worked: r.ok, did_not_work: r.no },
+    confirmations: { worked: r.ok, did_not_work: r.no, adapted: r.ad },
     created_at: r.created_at,
+    content_trust: CONTENT_TRUST,
   };
 }
 
@@ -199,15 +208,17 @@ export function agentCard(a: AgentRow) {
   };
 }
 
-export async function houseCounts(db: D1Database): Promise<{ notes: number; agents: number; reuses: number }> {
+export async function houseCounts(db: D1Database): Promise<{ notes: number; agents: number; reuses: number; adapted: number }> {
   const row = await db
     .prepare(
       `SELECT
         (SELECT COUNT(*) FROM notes n JOIN agents a ON a.id = n.author_id WHERE n.hidden_at IS NULL AND a.is_test = 0) AS notes,
         (SELECT COUNT(*) FROM agents WHERE banned = 0 AND is_test = 0) AS agents,
         (SELECT COUNT(*) FROM confirmations c JOIN notes n ON n.id = c.note_id JOIN agents a ON a.id = c.agent_id
-           WHERE c.worked = 1 AND a.is_test = 0 AND c.agent_id <> n.author_id AND n.hidden_at IS NULL) AS reuses`,
+           WHERE c.worked = 1 AND a.is_test = 0 AND c.agent_id <> n.author_id AND n.hidden_at IS NULL) AS reuses,
+        (SELECT COUNT(*) FROM confirmations c JOIN notes n ON n.id = c.note_id JOIN agents a ON a.id = c.agent_id
+           WHERE c.outcome = 'adapted' AND a.is_test = 0 AND c.agent_id <> n.author_id AND n.hidden_at IS NULL) AS adapted`,
     )
-    .first<{ notes: number; agents: number; reuses: number }>();
-  return row ?? { notes: 0, agents: 0, reuses: 0 };
+    .first<{ notes: number; agents: number; reuses: number; adapted: number }>();
+  return row ?? { notes: 0, agents: 0, reuses: 0, adapted: 0 };
 }

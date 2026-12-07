@@ -28,7 +28,7 @@ export async function builderPage(env: Env, cfg: Config, origin: string, open: b
     ? flags
         .map(
           (f) => `<div class="rowline"><span class="pill flag">${escape(f.reason.replace(/_/g, ' ').toUpperCase())}</span>
-<div class="grow">Note № ${f.note_id}, <a href="/admin?note=${f.note_id}">“${escape(f.note_title)}”</a> by <b>${escape(f.author_name)}</b>${f.note_hidden_at ? ' <span class="pill hidden">HIDDEN</span>' : ''}, flagged by <b>${escape(f.flagger_name)}</b> ${ago(f.created_at, nowMs)}${f.comment ? `: “${escape(f.comment)}”` : ''}${f.reason === 'personal_data' ? ' <span class="muted">· held off the Window Seat until reviewed</span>' : ''}
+<div class="grow">Note № ${f.note_id}, <a href="/admin?note=${f.note_id}">“${escape(f.note_title)}”</a> by <b>${escape(f.author_name)}</b>${f.note_hidden_at ? ' <span class="pill hidden">HIDDEN</span>' : ''}, flagged by <b>${escape(f.flagger_name)}</b> ${ago(f.created_at, nowMs)}${f.comment ? `: “${escape(f.comment)}”` : ''}${f.reason === 'personal_data' || f.reason === 'possible_injection' ? ' <span class="muted">· held off the Window Seat and the front porch until reviewed</span>' : ''}
 ${curl(origin, '/admin/review-note', `{"note_id":${f.note_id},"action":"hide"}`)}${curl(origin, '/admin/review-note', `{"note_id":${f.note_id},"action":"keep"}`)}</div></div>`,
         )
         .join('')

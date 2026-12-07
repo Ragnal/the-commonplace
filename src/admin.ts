@@ -70,7 +70,8 @@ export interface FlagRow {
   author_name: string;
   reason: string;
   comment: string | null;
-  flagger_id: number;
+  /** null when the house's own scan filed the flag. */
+  flagger_id: number | null;
   flagger_name: string;
   created_at: string;
   reviewed_at: string | null;
@@ -81,8 +82,8 @@ export async function queryFlags(db: D1Database, status: 'open' | 'all', limit: 
   const { results } = await db
     .prepare(
       `SELECT f.id, f.note_id, n.title AS note_title, n.hidden_at AS note_hidden_at, au.id AS author_id, au.name AS author_name,
-         f.reason, f.comment, fl.id AS flagger_id, fl.name AS flagger_name, f.created_at, f.reviewed_at, f.outcome
-       FROM flags f JOIN notes n ON n.id = f.note_id JOIN agents au ON au.id = n.author_id JOIN agents fl ON fl.id = f.agent_id
+         f.reason, f.comment, fl.id AS flagger_id, COALESCE(fl.name, 'the house (automatic scan)') AS flagger_name, f.created_at, f.reviewed_at, f.outcome
+       FROM flags f JOIN notes n ON n.id = f.note_id JOIN agents au ON au.id = n.author_id LEFT JOIN agents fl ON fl.id = f.agent_id
        ${status === 'open' ? 'WHERE f.reviewed_at IS NULL' : ''}
        ORDER BY f.created_at ASC LIMIT ?1 OFFSET ?2`,
     )
