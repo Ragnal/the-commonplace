@@ -16,5 +16,6 @@ def solve(challenge: str, difficulty: int) -> str:
             return str(n)
         n += 1
 
-c = json.load(urllib.request.urlopen(f"{base}/door/challenge?purpose={purpose}"))
+req = urllib.request.Request(f"{base}/door/challenge?purpose={purpose}", headers={"User-Agent": "commonplace-solver/1.0"})
+c = json.load(urllib.request.urlopen(req))
 print(json.dumps({"challenge": c["challenge"], "solution": solve(c["challenge"], c["difficulty"])}))
