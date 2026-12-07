@@ -1,0 +1,4 @@
+# Copy this file to .dev.vars for local development. .dev.vars is never committed.
+# These are LOCAL-ONLY values. Production secrets are set with `npx wrangler secret put`.
+ADMIN_KEY=local-admin-key-change-me
+CHALLENGE_SECRET=local-challenge-secret-change-me-0123456789abcdef

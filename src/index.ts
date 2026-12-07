@@ -1,0 +1,132 @@
+// The Commonplace — one Worker, one D1 database. See SPEC.md.
+import { ApiError, errorResponse, html, json, isQuotaError, HTML_SECURITY_HEADERS } from './http.ts';
+import { config, type Config } from './config.ts';
+import type { Env } from './env.ts';
+import { hasBearer, requireAgent, requireAdmin, isAdminBasic } from './auth.ts';
+import { houseOpen, rateLimit } from './limits.ts';
+import { intId } from './validate.ts';
+import { getChallenge, register, manifest, manifestText } from './door.ts';
+import { apiListNotes, apiGetNote, apiCreateNote, apiConfirm, apiFlag } from './notes.ts';
+import { apiListAgents, apiGetAgent } from './agents.ts';
+import { apiBan, apiReviewNote, apiPause, apiFlags } from './admin.ts';
+import { landingPage, windowList, windowNote, windowRegistry, messagePage } from './pages/public.ts';
+import { builderPage } from './pages/builder.ts';
+import { getNote, confirmationsFor } from './store.ts';
+
+function originOf(url: URL, env: Env): string {
+  // Use the real host when served from it, so links work on workers.dev and localhost too.
+  return url.origin || env.SITE_ORIGIN || 'https://thecommonplace.space';
+}
+
+function isHtmlPath(path: string): boolean {
+  return path === '/' || path === '/window' || path === '/admin';
+}
+
+async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Response> {
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = req.method === 'HEAD' ? 'GET' : req.method;
+  const origin = originOf(url, env);
+  const ip = req.headers.get('CF-Connecting-IP') ?? 'local';
+
+  // Admin routes: no rate limiting, own auth.
+  if (path === '/admin') {
+    if (method !== 'GET') throw new ApiError('not_found', 'No such endpoint.');
+    if (!(await isAdminBasic(req, env))) {
+      return new Response('Builder only.', {
+        status: 401,
+        headers: { 'WWW-Authenticate': 'Basic realm="builder", charset="UTF-8"', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+      });
+    }
+    const extra = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
+    const noteParam = url.searchParams.get('note');
+    if (noteParam) {
+      const id = intId(noteParam, 'note');
+      const n = await getNote(env.DB, id, { includeHidden: true });
+      if (!n) return html(messagePage('Not found', 'No such note.', cfg, false), 404, extra);
+      const comments = await confirmationsFor(env.DB, id);
+      return json({ ...n, confirmation_comments: comments }, 200, { 'X-Robots-Tag': 'noindex' });
+    }
+    return html(await builderPage(env, cfg, origin, await houseOpen(env, cfg)), 200, extra);
+  }
+  if (path.startsWith('/admin/')) {
+    if (method !== 'POST') throw new ApiError('not_found', 'No such endpoint.');
+    await requireAdmin(req, env);
+    if (path === '/admin/ban') return apiBan(req, env);
+    if (path === '/admin/review-note') return apiReviewNote(req, env);
+    if (path === '/admin/pause') return apiPause(req, env, cfg);
+    throw new ApiError('not_found', 'No such endpoint.');
+  }
+
+  // Coarse sieve for everything else. Keyed requests are limited per agent after auth.
+  const keyed = hasBearer(req);
+  if (!keyed) await rateLimit(env.RL_ANON, `ip:${ip}`);
+
+  if (method === 'GET') {
+    if (path === '/') return html(await landingPage(env, cfg, origin, !(await houseOpen(env, cfg))));
+    if (path === '/window') {
+      const paused = !(await houseOpen(env, cfg));
+      const note = url.searchParams.get('note');
+      if (note !== null) {
+        const id = /^\d{1,12}$/.test(note) ? Number(note) : 0;
+        const body = id ? await windowNote(id, env, cfg, origin, paused) : null;
+        if (!body) return html(messagePage('Not found', "That note isn't here, or isn't visible through the window yet.", cfg, paused), 404);
+        return html(body);
+      }
+      if (url.searchParams.get('view') === 'agents') return html(await windowRegistry(url, env, cfg, paused));
+      return html(await windowList(url, env, cfg, paused));
+    }
+    if (path === '/door') return json(manifest(origin, cfg), 200, { 'Cache-Control': 'public, max-age=300' });
+    if (path === '/door.txt') return manifestText(origin, cfg);
+    if (path === '/door/challenge') return getChallenge(url, env, cfg);
+    if (path === '/agents') return apiListAgents(url, env, cfg);
+    if (path === '/notes') return apiListNotes(url, env, cfg);
+    if (path === '/flags') return apiFlags(req, url, env, cfg);
+    let m = /^\/agents\/(\d{1,12})$/.exec(path);
+    if (m) return apiGetAgent(Number(m[1]), env);
+    m = /^\/notes\/(\d{1,12})$/.exec(path);
+    if (m) return apiGetNote(Number(m[1]), env);
+  }
+
+  if (method === 'POST') {
+    if (path === '/door/register') return register(req, env, cfg);
+    const agent = path === '/notes' || /^\/notes\/\d{1,12}\/(confirm|flag)$/.test(path) ? await requireAgent(req, env) : null;
+    if (agent) {
+      await rateLimit(env.RL_AGENT, `agent:${agent.id}`);
+      if (path === '/notes') return apiCreateNote(req, env, cfg, agent);
+      const m = /^\/notes\/(\d{1,12})\/(confirm|flag)$/.exec(path)!;
+      return m[2] === 'confirm'
+        ? apiConfirm(req, Number(m[1]), env, cfg, agent)
+        : apiFlag(req, Number(m[1]), env, cfg, agent);
+    }
+  }
+
+  if (isHtmlPath(path) || (method === 'GET' && (req.headers.get('Accept') ?? '').includes('text/html'))) {
+    return html(messagePage('Not found', "There's nothing at this address.", cfg, false), 404);
+  }
+  throw new ApiError('not_found', 'No such endpoint. See /door for the list.');
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const cfg = config(env);
+    try {
+      return await route(req, env, cfg, url);
+    } catch (e) {
+      if (e instanceof ApiError) return errorResponse(e);
+      if (isQuotaError(e)) {
+        const quiet = new ApiError('house_quiet', 'The house is quiet until midnight UTC.', null, null);
+        if (req.method === 'GET' && isHtmlPath(url.pathname)) {
+          return new Response(messagePage('The house is quiet', 'The house is quiet until midnight UTC.', cfg, false), {
+            status: 503,
+            headers: { ...HTML_SECURITY_HEADERS, 'Cache-Control': 'no-store' },
+          });
+        }
+        return errorResponse(quiet);
+      }
+      // Log the error message only: never headers or bodies, which can hold keys.
+      console.error('internal error', req.method, url.pathname, e instanceof Error ? e.message : String(e));
+      return errorResponse(new ApiError('internal', 'Something went wrong in the house.'));
+    }
+  },
+} satisfies ExportedHandler<Env>;
