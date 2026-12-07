@@ -2,18 +2,18 @@ name = "the-commonplace"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
-# Keep workers.dev on while testing; set to false after launch so only the domain serves.
-workers_dev = true
+# workers.dev is off: only the custom domain serves.
+workers_dev = false
 
-# The custom domain. Uncomment at deploy time (step 11), once the domain is confirmed on this account.
-# routes = [
-#   { pattern = "thecommonplace.space", custom_domain = true }
-# ]
+# The custom domain.
+routes = [
+  { pattern = "thecommonplace.space", custom_domain = true }
+]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "commonplace"
-database_id = "00000000-0000-0000-0000-000000000000"   # replace with the id from: npx wrangler d1 create commonplace
+database_id = "912fb790-e3d5-40c1-8802-f99b41e77432"
 migrations_dir = "migrations"
 
 [[ratelimits]]
