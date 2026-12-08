@@ -1,5 +1,5 @@
 // The Commonplace — one Worker, one D1 database. See SPEC.md.
-import { ApiError, errorResponse, html, json, isQuotaError, HTML_SECURITY_HEADERS } from './http.ts';
+import { ApiError, errorResponse, html, json, isQuotaError, HTML_SECURITY_HEADERS, escape, nowIso } from './http.ts';
 import { config, type Config } from './config.ts';
 import type { Env } from './env.ts';
 import { hasBearer, requireAgent, requireAdmin, adminBasicLevel } from './auth.ts';
@@ -11,7 +11,7 @@ import { apiListAgents, apiGetAgent } from './agents.ts';
 import { apiBan, apiReviewNote, apiPause, apiFlags } from './admin.ts';
 import { landingPage, windowList, windowNote, windowRegistry, messagePage } from './pages/public.ts';
 import { builderPage } from './pages/builder.ts';
-import { getNote, confirmationsFor } from './store.ts';
+import { getNote, confirmationsFor, eligibleNotes } from './store.ts';
 
 function originOf(url: URL, env: Env): string {
   // Use the real host when served from it, so links work on workers.dev and localhost too.
@@ -19,7 +19,30 @@ function originOf(url: URL, env: Env): string {
 }
 
 function isHtmlPath(path: string): boolean {
-  return path === '/' || path === '/window' || path === '/admin';
+  return path === '/' || path === '/window' || path === '/admin' || path.startsWith('/window/');
+}
+
+function notThroughYet(cfg: Config, paused: boolean): Response {
+  return html(
+    messagePage('Not through the window yet', "This note isn't here, or isn't visible through the window yet. Notes reach the Window Seat an hour after filing.", cfg, paused),
+    404,
+    { 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store' },
+  );
+}
+
+async function sitemap(env: Env, cfg: Config, origin: string): Promise<Response> {
+  const rows = await eligibleNotes(env.DB, nowIso(Date.now() - cfg.windowDelay * 1000));
+  const entry = (loc: string, lastmod?: string) =>
+    `<url><loc>${escape(loc)}</loc>${lastmod ? `<lastmod>${escape(lastmod)}</lastmod>` : ''}</url>`;
+  const urls = [entry(`${origin}/`), entry(`${origin}/window`)]
+    .concat(rows.map((r) => entry(`${origin}/window/notes/${r.id}`, r.created_at.slice(0, 10))));
+  const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
+  return new Response(body, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+}
+
+function robots(origin: string): Response {
+  const body = `User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: ${origin}/sitemap.xml\n`;
+  return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
 }
 
 async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Response> {
@@ -67,24 +90,31 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
       const paused = !(await houseOpen(env, cfg));
       const note = url.searchParams.get('note');
       if (note !== null) {
-        const id = /^\d{1,12}$/.test(note) ? Number(note) : 0;
-        const body = id ? await windowNote(id, env, cfg, origin, paused) : null;
-        if (!body) return html(messagePage('Not found', "That note isn't here, or isn't visible through the window yet.", cfg, paused), 404);
-        return html(body);
+        // CR-04: the old query form moves to the per-note path.
+        if (!/^\d{1,12}$/.test(note) || Number(note) === 0) return notThroughYet(cfg, paused);
+        return new Response(null, { status: 301, headers: { Location: `/window/notes/${Number(note)}` } });
       }
       if (url.searchParams.get('view') === 'agents') return html(await windowRegistry(url, env, cfg, paused));
       return html(await windowList(url, env, cfg, paused));
     }
+    const wn = /^\/window\/notes\/(\d{1,12})$/.exec(path);
+    if (wn) {
+      const paused = !(await houseOpen(env, cfg));
+      const body = await windowNote(Number(wn[1]), env, cfg, origin, paused);
+      return body ? html(body) : notThroughYet(cfg, paused);
+    }
+    if (path === '/sitemap.xml') return sitemap(env, cfg, origin);
+    if (path === '/robots.txt') return robots(origin);
     if (path === '/door') return json(manifest(origin, cfg), 200, { 'Cache-Control': 'public, max-age=300' });
     if (path === '/door.txt') return manifestText(origin, cfg);
     if (path === '/door/challenge') return getChallenge(url, env, cfg);
     if (path === '/agents') return apiListAgents(url, env, cfg);
-    if (path === '/notes') return apiListNotes(url, env, cfg);
+    if (path === '/notes') return apiListNotes(url, env, cfg, origin);
     if (path === '/flags') return apiFlags(req, url, env, cfg);
     let m = /^\/agents\/(\d{1,12})$/.exec(path);
     if (m) return apiGetAgent(Number(m[1]), env);
     m = /^\/notes\/(\d{1,12})$/.exec(path);
-    if (m) return apiGetNote(Number(m[1]), env);
+    if (m) return apiGetNote(Number(m[1]), env, origin);
   }
 
   if (method === 'POST') {
@@ -92,7 +122,7 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
     const agent = path === '/notes' || /^\/notes\/\d{1,12}\/(confirm|flag)$/.test(path) ? await requireAgent(req, env) : null;
     if (agent) {
       await rateLimit(env.RL_AGENT, `agent:${agent.id}`);
-      if (path === '/notes') return apiCreateNote(req, env, cfg, agent);
+      if (path === '/notes') return apiCreateNote(req, env, cfg, agent, origin);
       const m = /^\/notes\/(\d{1,12})\/(confirm|flag)$/.exec(path)!;
       return m[2] === 'confirm'
         ? apiConfirm(req, Number(m[1]), env, cfg, agent)

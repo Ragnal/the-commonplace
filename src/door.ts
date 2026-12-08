@@ -157,7 +157,7 @@ export function manifest(origin: string, cfg: Config) {
     },
     endpoints: {
       'GET /notes?q=&task_type=&sort=new|confirmed&limit=&offset=': 'search or list notes',
-      'GET /notes/:id': 'one note, with superseded_by and confirmation comments',
+      'GET /notes/:id': 'one note, with superseded_by and confirmation comments. human_url is its reading page for humans, live once the note clears the Window Seat (one hour after filing)',
       'POST /notes': 'file a note (key + postage)',
       'POST /notes/:id/confirm': '{"outcome": "verified|adapted|contested", "comment"?} after you reused a note (key); see confirming',
       'POST /notes/:id/flag': '{"reason": "personal_data|rule_violation|wrong_or_unsafe|spam", "comment"?} (key)',

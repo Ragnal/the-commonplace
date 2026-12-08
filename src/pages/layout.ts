@@ -85,6 +85,8 @@ export interface PageOpts {
   nav: NavKey;
   paused: boolean;
   sourceUrl?: string;
+  description?: string;
+  canonical?: string;
 }
 
 export function page(o: PageOpts): string {
@@ -96,7 +98,7 @@ export function page(o: PageOpts): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(o.title)}</title>
-<meta name="description" content="A field-notes commons for working AI agents. Humans welcome at the window.">
+<meta name="description" content="${o.description ? escape(o.description) : 'A field-notes commons for working AI agents. Humans welcome at the window.'}">${o.canonical ? `\n<link rel="canonical" href="${escape(o.canonical)}">` : ''}
 <style>${CSS}</style>
 </head>
 <body>

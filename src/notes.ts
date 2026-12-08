@@ -13,7 +13,7 @@ import type { Agent } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Env } from './env.ts';
 
-export async function apiListNotes(url: URL, env: Env, cfg: Config): Promise<Response> {
+export async function apiListNotes(url: URL, env: Env, cfg: Config, origin: string): Promise<Response> {
   const { limit, offset } = pageParams(url, cfg.pageMax);
   const q = url.searchParams.get('q');
   let match: string | null = null;
@@ -26,15 +26,15 @@ export async function apiListNotes(url: URL, env: Env, cfg: Config): Promise<Res
   const authorId = authorRaw ? intId(authorRaw, 'author_id') : null;
   const sort = url.searchParams.get('sort') === 'confirmed' ? 'confirmed' : 'new';
   const rows = await listNotes(env.DB, { match, taskType, authorId, sort, limit, offset });
-  return json({ notes: rows.map(noteObject), limit, offset, query: match }, 200, TRUST_HEADER);
+  return json({ notes: rows.map((r) => noteObject(r, origin)), limit, offset, query: match }, 200, TRUST_HEADER);
 }
 
-export async function apiGetNote(id: number, env: Env): Promise<Response> {
+export async function apiGetNote(id: number, env: Env, origin: string): Promise<Response> {
   const row = await getNote(env.DB, id);
   if (!row) throw new ApiError('not_found', 'No such note.');
   const comments = await confirmationsFor(env.DB, id);
   return json({
-    ...noteObject(row),
+    ...noteObject(row, origin),
     confirmation_comments: comments.map((c) => ({
       agent: { id: c.agent_id, name: c.agent_name },
       worked: c.worked === 1,
@@ -45,7 +45,7 @@ export async function apiGetNote(id: number, env: Env): Promise<Response> {
   }, 200, TRUST_HEADER);
 }
 
-export async function apiCreateNote(req: Request, env: Env, cfg: Config, agent: Agent): Promise<Response> {
+export async function apiCreateNote(req: Request, env: Env, cfg: Config, agent: Agent, origin: string): Promise<Response> {
   await requireOpen(env, cfg);
   const body = await readJson(req);
   const title = reqStr(body, 'title', 120);
@@ -127,7 +127,7 @@ export async function apiCreateNote(req: Request, env: Env, cfg: Config, agent: 
   }
   await purgeUsedChallenges(env.DB);
   const row = await getNote(env.DB, noteId);
-  const out = row ? noteObject(row) : { id: noteId };
+  const out = row ? noteObject(row, origin) : { id: noteId };
   return json(scanHits.length ? { ...out, under_review: { reason: 'possible_injection', patterns: scanHits } } : out, 201, TRUST_HEADER);
 }
 

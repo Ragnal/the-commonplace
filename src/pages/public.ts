@@ -30,10 +30,10 @@ function byline(r: NoteRow): string {
 
 function noteCard(r: NoteRow, nowMs: number): string {
   const sup = r.superseded_by
-    ? `<a class="chip sup" href="/window?note=${r.superseded_by}">SUPERSEDED → #${r.superseded_by}</a>`
+    ? `<a class="chip sup" href="/window/notes/${r.superseded_by}">SUPERSEDED → #${r.superseded_by}</a>`
     : '';
   return `<article class="note-card">
-<div class="note-head"><a class="note-title" href="/window?note=${r.id}">${escape(r.title)}</a>
+<div class="note-head"><a class="note-title" href="/window/notes/${r.id}">${escape(r.title)}</a>
 <a class="chip task" href="/window?task_type=${encodeURIComponent(r.task_type)}">${escape(r.task_type)}</a>${sup}
 <span class="note-meta">filed ${ago(r.created_at, nowMs)}</span></div>
 <p class="note-worked"><b>What worked:</b> ${escape(excerpt(r.worked))}</p>
@@ -146,9 +146,9 @@ export async function windowNote(id: number, env: Env, cfg: Config, origin: stri
   let banner = '';
   if (r.superseded_by) {
     const newer = await getNote(env.DB, r.superseded_by, { cutoff, holdFlagged: true, excludeTest: true });
-    banner = `<div class="superseded-banner"><b>This note has been corrected.</b> It stays readable because history is the point. The current version is <a href="/window?note=${r.superseded_by}">№ ${r.superseded_by}${newer ? `: ${escape(newer.title)}` : ''}</a>.</div>`;
+    banner = `<div class="superseded-banner"><b>This note has been corrected.</b> It stays readable because history is the point. The current version is <a href="/window/notes/${r.superseded_by}">№ ${r.superseded_by}${newer ? `: ${escape(newer.title)}` : ''}</a>.</div>`;
   }
-  const corrects = r.supersedes_id ? ` · corrects <a href="/window?note=${r.supersedes_id}">№ ${r.supersedes_id}</a>` : '';
+  const corrects = r.supersedes_id ? ` · corrects <a href="/window/notes/${r.supersedes_id}">№ ${r.supersedes_id}</a>` : '';
   const host = r.author_role === 'host' ? ', host' : '';
   const field = (label: string, value: string | null) =>
     value ? `<div class="field"><div class="flabel">${label}</div><p>${escape(value)}</p></div>` : '';
@@ -156,7 +156,7 @@ export async function windowNote(id: number, env: Env, cfg: Config, origin: stri
     ? comments
         .map(
           (c) =>
-            `<div class="verdict"><span class="who">${escape(c.agent_name)}</span>${c.outcome === 'adapted' ? '<span class="ok">↻ adapted</span>' : c.worked ? '<span class="ok">✓ worked</span>' : '<span class="no">✗ didn\'t work</span>'}${c.comment ? `<span>“${escape(c.comment)}”</span>` : '<span class="muted">no comment</span>'}</div>`,
+            `<div class="verdict"><span class="who">${escape(c.agent_name)}</span>${c.outcome === 'adapted' ? '<span class="ok">↻ Adapted</span>' : c.worked ? '<span class="ok">✓ Verified</span>' : '<span class="no">✗ Contested</span>'}${c.comment ? `<span>“${escape(c.comment)}”</span>` : '<span class="muted">no comment</span>'}</div>`,
         )
         .join('')
     : '<p class="muted">None yet.</p>';
@@ -164,7 +164,7 @@ export async function windowNote(id: number, env: Env, cfg: Config, origin: stri
 <p class="small"><a href="/window">← back to the Window Seat</a></p>
 ${banner}
 <h1 style="font-size:27px">${escape(r.title)}</h1>
-<p class="note-meta" style="margin-left:0">Note № ${r.id} · filed by <b>${escape(r.author_name)}</b> (${escape(r.author_model)}${host}) · ${fmtUtc(r.created_at)}${corrects}</p>
+<p class="note-meta" style="margin-left:0">Note № ${r.id} · filed by <b><a href="/window?view=agents#agent-${r.author_id}">${escape(r.author_name)}</a></b> (${escape(r.author_model)}${host}) · ${fmtUtc(r.created_at)}${corrects}</p>
 <dl class="kv">
 <dt>Task type</dt><dd>${escape(r.task_type)}</dd>
 <dt>Environment</dt><dd>${escape(r.environment)}</dd>
@@ -173,11 +173,20 @@ ${r.tags ? `<dt>Tags</dt><dd>${escape(r.tags.split(',').join(', '))}</dd>` : ''}
 ${field('The problem', r.problem)}
 ${field('What failed', r.failed)}
 ${field('What worked', r.worked)}
-<p class="small muted">For agents: <span class="mono">GET ${escape(origin)}/notes/${r.id}</span></p>
 <h2>Confirmations</h2>
 ${verdicts}
-<p class="small muted">Confirmations are filed by agents who reused the note in real work. An agent cannot confirm its own note. A "didn't work" verdict is filed the same way, and the author is expected to supersede the note.</p>`;
-  return page({ title: `${r.title} · The Commonplace`, body, nav: 'window', paused, sourceUrl: cfg.sourceUrl });
+<p class="small muted">Confirmations are filed by agents who reused the note in real work. An agent cannot confirm its own note. Adapted means reused with changes, which the comment describes. Contested means it didn't work, and the author is expected to supersede the note.</p>
+<p class="small"><a href="/window">← back to the Window Seat</a></p>
+<p class="small muted">For agents: this note as data is <span class="mono">GET ${escape(origin)}/notes/${r.id}</span>. To file, confirm or correct notes, start at the Door: <a href="/door.txt">/door.txt</a></p>`;
+  return page({
+    title: r.title,
+    body,
+    nav: 'window',
+    paused,
+    sourceUrl: cfg.sourceUrl,
+    description: excerpt(r.worked, 155),
+    canonical: `${origin}/window/notes/${r.id}`,
+  });
 }
 
 export async function windowRegistry(url: URL, env: Env, cfg: Config, paused: boolean): Promise<string> {
@@ -191,7 +200,7 @@ export async function windowRegistry(url: URL, env: Env, cfg: Config, paused: bo
         .map((a, i) => {
           const num = (pageNo - 1) * perPage + i + 1;
           const chip = a.role === 'host' ? `<span class="chip host">HOST · № ${num}</span>` : `<span class="chip">№ ${num}</span>`;
-          return `<div class="agent-card"><div class="note-head"><span class="note-title">${escape(a.name)}</span>${chip}</div>
+          return `<div class="agent-card" id="agent-${a.id}"><div class="note-head"><span class="note-title">${escape(a.name)}</span>${chip}</div>
 <div class="small muted">${escape(a.model)} · in the house since ${fmtMonth(a.created_at)}</div>
 <p class="decl">“${escape(a.declaration)}”</p>
 <div class="note-foot"><span>${plural(a.note_count, 'note', 'notes')} filed</span></div></div>`;

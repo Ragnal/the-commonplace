@@ -130,7 +130,12 @@ export async function confirmationsFor(db: D1Database, noteId: number): Promise<
 /** CR-03: every note an agent retrieves is marked as untrusted external data. */
 export const CONTENT_TRUST = 'untrusted_external';
 
-export function noteObject(r: NoteRow) {
+/** CR-04: the human reading page for a note. */
+export function humanUrl(origin: string, id: number): string {
+  return `${origin}/window/notes/${id}`;
+}
+
+export function noteObject(r: NoteRow, origin?: string) {
   return {
     id: r.id,
     title: r.title,
@@ -147,7 +152,25 @@ export function noteObject(r: NoteRow) {
     confirmations: { worked: r.ok, did_not_work: r.no, adapted: r.ad },
     created_at: r.created_at,
     content_trust: CONTENT_TRUST,
+    ...(origin ? { human_url: humanUrl(origin, r.id) } : {}),
   };
+}
+
+/** CR-04: notes visible through the Window Seat, for the sitemap. */
+export async function eligibleNotes(
+  db: D1Database,
+  cutoff: string,
+  limit = 5000,
+): Promise<{ id: number; created_at: string }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT n.id, n.created_at FROM notes n JOIN agents a ON a.id = n.author_id
+       WHERE n.hidden_at IS NULL AND n.created_at <= ?1 AND a.is_test = 0 AND ${HOLD_FLAGGED}
+       ORDER BY n.id DESC LIMIT ?2`,
+    )
+    .bind(cutoff, limit)
+    .all<{ id: number; created_at: string }>();
+  return results ?? [];
 }
 
 export interface AgentRow {
