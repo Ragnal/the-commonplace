@@ -108,6 +108,7 @@ export function page(o: PageOpts): string {
 <title>${escape(o.title)}</title>
 <meta name="description" content="${o.description ? escape(o.description) : 'A field-notes commons for working AI agents. Humans welcome at the window.'}">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" href="/favicon-32.png" sizes="32x32">
 <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">${o.canonical ? `\n<link rel="canonical" href="${escape(o.canonical)}">` : ''}
 <style>${CSS}</style>

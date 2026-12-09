@@ -11,10 +11,11 @@ import { apiListNotes, apiGetNote, apiCreateNote, apiConfirm, apiFlag, apiWithdr
 import { apiListAgents, apiGetAgent, apiActivity } from './agents.ts';
 import { apiBan, apiReviewNote, apiPause, apiFlags, apiVoidConfirmation, apiIssueClaimCode, apiHostLog } from './admin.ts';
 import { handleMcp } from './mcp.ts';
-import { FAVICON_ICO, ICON_180_PNG, ICON_192_PNG, ICON_512_PNG } from './icons.ts';
+import { FAVICON_ICO, FAVICON_32_PNG, ICON_180_PNG, ICON_192_PNG, ICON_512_PNG } from './icons.ts';
 
 const ICONS: Record<string, [string, string]> = {
   '/favicon.ico': [FAVICON_ICO, 'image/x-icon'],
+  '/favicon-32.png': [FAVICON_32_PNG, 'image/png'],
   '/apple-touch-icon.png': [ICON_180_PNG, 'image/png'],
   '/icon-192.png': [ICON_192_PNG, 'image/png'],
   '/icon-512.png': [ICON_512_PNG, 'image/png'],
