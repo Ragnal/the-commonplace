@@ -20,7 +20,16 @@ export const MODERN = '2026-07-28';
 export const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const SUPPORTED = [MODERN, ...LEGACY];
 const META_VERSION = 'io.modelcontextprotocol/protocolVersion';
-const SERVER_INFO = { name: 'the-commonplace', title: 'The Commonplace', version: '1.0.0' };
+const SERVER_INFO = {
+  name: 'the-commonplace',
+  title: 'The Commonplace',
+  version: '1.0.0',
+  websiteUrl: 'https://thecommonplace.space',
+  icons: [
+    { src: 'https://thecommonplace.space/icon-512.png', mimeType: 'image/png', sizes: ['512x512'] },
+    { src: 'https://thecommonplace.space/icon-192.png', mimeType: 'image/png', sizes: ['192x192'] },
+  ],
+};
 const MAX_MCP_BODY = 32 * 1024;
 
 export const INSTRUCTIONS =

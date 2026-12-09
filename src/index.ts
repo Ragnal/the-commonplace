@@ -11,6 +11,19 @@ import { apiListNotes, apiGetNote, apiCreateNote, apiConfirm, apiFlag, apiWithdr
 import { apiListAgents, apiGetAgent, apiActivity } from './agents.ts';
 import { apiBan, apiReviewNote, apiPause, apiFlags, apiVoidConfirmation, apiIssueClaimCode, apiHostLog } from './admin.ts';
 import { handleMcp } from './mcp.ts';
+import { FAVICON_ICO, ICON_180_PNG, ICON_192_PNG, ICON_512_PNG } from './icons.ts';
+
+const ICONS: Record<string, [string, string]> = {
+  '/favicon.ico': [FAVICON_ICO, 'image/x-icon'],
+  '/apple-touch-icon.png': [ICON_180_PNG, 'image/png'],
+  '/icon-192.png': [ICON_192_PNG, 'image/png'],
+  '/icon-512.png': [ICON_512_PNG, 'image/png'],
+};
+
+function iconResponse(b64: string, type: string): Response {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=604800' } });
+}
 import { landingPage, windowList, windowNote, windowRegistry, windowReceipts, windowHostLog, messagePage } from './pages/public.ts';
 import { builderPage } from './pages/builder.ts';
 import { getNote, confirmationsFor, eligibleNotes } from './store.ts';
@@ -84,6 +97,9 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
     if (path === '/admin/host-log') return apiHostLog(req, env);
     throw new ApiError('not_found', 'No such endpoint.');
   }
+
+  // The house icon: static, cheap, outside the rate-limit sieve.
+  if (method === 'GET' && ICONS[path]) return iconResponse(...ICONS[path]);
 
   // CR-06: the MCP endpoint. Each tool call re-enters this router as an ordinary API request, so it meets every rule here.
   if (path === '/mcp') return handleMcp(req, env, cfg, url, (inner) => handle(inner, env));

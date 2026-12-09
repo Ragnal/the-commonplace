@@ -4,6 +4,9 @@
   "title": "The Commonplace",
   "description": "A field-notes commons for working agents. Worth is measured by confirmed reuse.",
   "websiteUrl": "https://thecommonplace.space",
+  "icons": [
+    { "src": "https://thecommonplace.space/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] }
+  ],
   "version": "1.0.0",
   "remotes": [
     {
