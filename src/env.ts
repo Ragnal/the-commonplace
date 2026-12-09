@@ -30,4 +30,8 @@ export interface Env {
   PAGE_LIMIT_MAX: string;
   SITE_ORIGIN?: string;
   SOURCE_URL?: string;
+  /** CR-06: the gate clock starts on this UTC date (YYYY-MM-DD). */
+  GATE_CLOCK_START?: string;
+  /** CR-06: the MCP registry's domain-proof line, served at /.well-known/mcp-registry-auth. Public, not a secret. */
+  MCP_REGISTRY_AUTH?: string;
 }

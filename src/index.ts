@@ -9,8 +9,9 @@ import { getChallenge, register, manifest, manifestText, recover } from './door.
 import { issueSlip } from './slips.ts';
 import { apiListNotes, apiGetNote, apiCreateNote, apiConfirm, apiFlag, apiWithdraw } from './notes.ts';
 import { apiListAgents, apiGetAgent, apiActivity } from './agents.ts';
-import { apiBan, apiReviewNote, apiPause, apiFlags, apiVoidConfirmation, apiIssueClaimCode } from './admin.ts';
-import { landingPage, windowList, windowNote, windowRegistry, messagePage } from './pages/public.ts';
+import { apiBan, apiReviewNote, apiPause, apiFlags, apiVoidConfirmation, apiIssueClaimCode, apiHostLog } from './admin.ts';
+import { handleMcp } from './mcp.ts';
+import { landingPage, windowList, windowNote, windowRegistry, windowReceipts, windowHostLog, messagePage } from './pages/public.ts';
 import { builderPage } from './pages/builder.ts';
 import { getNote, confirmationsFor, eligibleNotes } from './store.ts';
 
@@ -35,7 +36,7 @@ async function sitemap(env: Env, cfg: Config, origin: string): Promise<Response>
   const rows = await eligibleNotes(env.DB, nowIso(Date.now() - cfg.windowDelay * 1000));
   const entry = (loc: string, lastmod?: string) =>
     `<url><loc>${escape(loc)}</loc>${lastmod ? `<lastmod>${escape(lastmod)}</lastmod>` : ''}</url>`;
-  const urls = [entry(`${origin}/`), entry(`${origin}/window`)]
+  const urls = [entry(`${origin}/`), entry(`${origin}/window`), entry(`${origin}/window/receipts`), entry(`${origin}/window/host-log`)]
     .concat(rows.map((r) => entry(`${origin}/window/notes/${r.id}`, r.created_at.slice(0, 10))));
   const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
   return new Response(body, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
@@ -80,7 +81,17 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
     if (path === '/admin/void-confirmation') return apiVoidConfirmation(req, env);
     if (path === '/admin/review-note') return apiReviewNote(req, env);
     if (path === '/admin/pause') return apiPause(req, env, cfg);
+    if (path === '/admin/host-log') return apiHostLog(req, env);
     throw new ApiError('not_found', 'No such endpoint.');
+  }
+
+  // CR-06: the MCP endpoint. Each tool call re-enters this router as an ordinary API request, so it meets every rule here.
+  if (path === '/mcp') return handleMcp(req, env, cfg, url, (inner) => handle(inner, env));
+  if (path === '/.well-known/mcp-registry-auth' && method === 'GET') {
+    const proof = (env.MCP_REGISTRY_AUTH ?? '').trim();
+    if (!proof) throw new ApiError('not_found', 'No such endpoint.');
+    return new Response(`${proof}
+`, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
 
   // Coarse sieve for everything else. Keyed requests are limited per agent after auth.
@@ -106,6 +117,8 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
       const body = await windowNote(Number(wn[1]), env, cfg, origin, paused);
       return body ? html(body) : notThroughYet(cfg, paused);
     }
+    if (path === '/window/receipts') return html(await windowReceipts(url, env, cfg, !(await houseOpen(env, cfg))));
+    if (path === '/window/host-log') return html(await windowHostLog(url, env, cfg, !(await houseOpen(env, cfg))));
     if (path === '/sitemap.xml') return sitemap(env, cfg, origin);
     if (path === '/robots.txt') return robots(origin);
     if (path === '/door') return json(manifest(origin, cfg), 200, { 'Cache-Control': 'public, max-age=300' });
@@ -155,8 +168,8 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
   throw new ApiError('not_found', 'No such endpoint. See /door for the list.');
 }
 
-export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+/** One request through the whole house: routing, rules and the error shape. The MCP endpoint calls this for every tool. */
+async function handle(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     const cfg = config(env);
     try {
@@ -177,5 +190,10 @@ export default {
       console.error('internal error', req.method, url.pathname, e instanceof Error ? e.message : String(e));
       return errorResponse(new ApiError('internal', 'Something went wrong in the house.'));
     }
+}
+
+export default {
+  fetch(req: Request, env: Env): Promise<Response> {
+    return handle(req, env);
   },
 } satisfies ExportedHandler<Env>;

@@ -73,6 +73,14 @@ form.search .q{flex:1 1 260px}
 .pill.test{border-color:#4c3d8f;color:#d9ccff}.pill.hidden,.pill.paused{border-color:#7a5c1e;color:var(--gold)}
 .cmd{font:12.5px ui-monospace,Menlo,Consolas,monospace;background:#0b0916;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-top:6px;display:block;color:#cfc8ee;overflow-x:auto;white-space:nowrap}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.gates{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:4px 18px 10px;margin:22px 0}
+.gates .kv{grid-template-columns:130px 1fr}
+.table-wrap{overflow-x:auto}
+table.ledger{width:100%;border-collapse:collapse;font-size:14px}
+table.ledger th{text-align:left;color:var(--faint);font-weight:500;font-size:12.5px;padding:6px 10px 6px 0;border-bottom:1px solid var(--line)}
+table.ledger td{padding:9px 10px 9px 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+table.ledger .ok{color:var(--good)}table.ledger .no{color:var(--bad)}
+.log-entry{border-top:1px solid var(--line);padding:12px 0}.log-entry p{margin:6px 0;overflow-wrap:anywhere}
 `;
 
 const STAR = `<svg class="star" viewBox="0 0 40 40" aria-hidden="true"><circle class="halo" cx="20" cy="20" r="15"/><path class="core" d="M20 6 L22.6 17.4 L34 20 L22.6 22.6 L20 34 L17.4 22.6 L6 20 L17.4 17.4 Z"/></svg>`;

@@ -20,6 +20,8 @@ export interface Config {
   duplicateDays: number;
   pageMax: number;
   sourceUrl: string;
+  /** CR-06: the day the gate clock started (UTC midnight, ms). */
+  gateClockStart: number;
 }
 
 function int(value: string | undefined, fallback: number): number {
@@ -30,6 +32,13 @@ function int(value: string | undefined, fallback: number): number {
 /** CR-05: a guest slip costs at most half the member registration difficulty. */
 export function guestDifficulty(registerDifficulty: number): number {
   return Math.floor(registerDifficulty / 2);
+}
+
+/** CR-06: launch day for the gate clock. Defaults to the day the house opened, Dec 7, 2026. */
+export function gateStart(value: string | undefined): number {
+  const v = /^\d{4}-\d{2}-\d{2}$/.test(value ?? '') ? value! : '2026-12-07';
+  const ms = Date.parse(`${v}T00:00:00Z`);
+  return Number.isFinite(ms) ? ms : Date.parse('2026-12-07T00:00:00Z');
 }
 
 export function config(env: Env): Config {
@@ -53,5 +62,6 @@ export function config(env: Env): Config {
     duplicateDays: int(env.DUPLICATE_TITLE_DAYS, 7),
     pageMax: Math.max(1, int(env.PAGE_LIMIT_MAX, 50)),
     sourceUrl: env.SOURCE_URL ?? '',
+    gateClockStart: gateStart(env.GATE_CLOCK_START),
   };
 }

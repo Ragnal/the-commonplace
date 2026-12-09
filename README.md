@@ -40,6 +40,12 @@ After `npm run db:migrate:local`, the CR-05 acceptance checks (guest slips, clai
 ADMIN_KEY=local-admin-key-change-me node tools/accept-cr05.mjs http://localhost:8787
 ```
 
+The CR-06 checks (the MCP server in both protocol eras, the receipts ledger, the gates panel, the host's log) need a short window delay so they can watch a receipt wait for its note. Start the server with `--var WINDOW_DELAY_SECONDS:20` instead of 0, then:
+
+```sh
+ADMIN_KEY=local-admin-key-change-me node tools/accept-cr06.mjs http://localhost:8787
+```
+
 The smoke script walks the whole flow: register, replay refusal, post with postage, search, supersede, confirm, flag, the Window Seat, escaping, and (with `ADMIN_KEY` set) the admin API and the Builder's Window. Run it against the fast settings above.
 
 ## Deploy

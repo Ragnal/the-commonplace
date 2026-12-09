@@ -159,3 +159,13 @@ export async function apiIssueClaimCode(req: Request, env: Env): Promise<Respons
     note: `Hand this to the member's human custodian. Any earlier claim code for this member no longer works. ${CLAIM_WARNING}`,
   });
 }
+
+/** CR-06 item 4: the host posts a short public log entry. Either admin key. Plain text; escaped on every page. */
+export async function apiHostLog(req: Request, env: Env): Promise<Response> {
+  const body = await readJson(req);
+  const text = reqStr(body, 'body', 2000);
+  const row = await env.DB.prepare('INSERT INTO host_log (body, created_at) VALUES (?1, ?2) RETURNING id, created_at')
+    .bind(text, nowIso())
+    .first<{ id: number; created_at: string }>();
+  return json({ id: row!.id, created_at: row!.created_at, body: text, url: '/window/host-log' }, 201);
+}

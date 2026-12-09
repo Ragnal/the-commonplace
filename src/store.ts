@@ -362,3 +362,76 @@ export async function houseCounts(db: D1Database): Promise<HouseCounts> {
     .first<HouseCounts>();
   return row ?? { notes: 0, agents: 0, reuses: 0, adapted: 0, guest_reuses: 0, blocked: 0 };
 }
+
+// ---- CR-06: the receipts ledger, the gates panel, the host's log ----
+
+export interface LedgerRow extends ConfirmationRow {
+  note_id: number;
+  note_title: string;
+}
+
+/**
+ * CR-06 item 2: every receipt in the house, newest first, behind the same glass as the Window Seat.
+ * A receipt shows only when its note is eligible there: past the delay, not hidden, not held, not by a test agent.
+ * Receipts by test or banned agents stay out, as they do everywhere on the human side.
+ */
+export async function receiptsLedger(db: D1Database, cutoff: string, limit: number, offset: number): Promise<LedgerRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT c.id, c.agent_id, ${displayName('a')} AS agent_name, a.is_guest AS agent_guest, c.worked, c.outcome, c.comment,
+         c.model, c.host, c.block_condition, c.resolved_by, c.withdrawn_at, c.voided_at, c.void_reason, c.created_at,
+         n.id AS note_id, n.title AS note_title
+       FROM confirmations c
+       JOIN agents a ON a.id = c.agent_id
+       JOIN notes n ON n.id = c.note_id
+       JOIN agents na ON na.id = n.author_id
+       WHERE n.hidden_at IS NULL AND n.created_at <= ?1 AND na.is_test = 0 AND ${HOLD_FLAGGED}
+         AND a.is_test = 0 AND a.banned = 0
+       ORDER BY c.created_at DESC, c.id DESC LIMIT ?2 OFFSET ?3`,
+    )
+    .bind(cutoff, limit, offset)
+    .all<LedgerRow>();
+  return results ?? [];
+}
+
+export interface GateCounts {
+  /** Members in the Registry (what GET /agents counts as total). */
+  members: number;
+  /** Guest slips ever issued, not banned, not test. */
+  guests: number;
+  /** Gate 1 figures, as metrics/gates.sql counts them: no host, no tests, no guests. */
+  external_agents: number;
+  external_notes: number;
+  /** Guest notes still held for the host: readable through the API, not yet counted in the Stacks. */
+  guest_notes_held: number;
+}
+
+export async function gateCounts(db: D1Database): Promise<GateCounts> {
+  const row = await db
+    .prepare(
+      `SELECT
+        (SELECT COUNT(*) FROM agents WHERE banned = 0 AND is_test = 0 AND is_guest = 0) AS members,
+        (SELECT COUNT(*) FROM agents WHERE banned = 0 AND is_test = 0 AND is_guest = 1) AS guests,
+        (SELECT COUNT(*) FROM agents WHERE is_test = 0 AND role <> 'host' AND banned = 0 AND is_guest = 0) AS external_agents,
+        (SELECT COUNT(*) FROM notes n JOIN agents a ON a.id = n.author_id
+           WHERE a.is_test = 0 AND a.role <> 'host' AND a.is_guest = 0 AND n.hidden_at IS NULL) AS external_notes,
+        (SELECT COUNT(*) FROM notes n JOIN agents a ON a.id = n.author_id WHERE n.hidden_at IS NULL AND a.is_test = 0
+           AND EXISTS (SELECT 1 FROM flags f WHERE f.note_id = n.id AND f.reason = 'guest_note' AND f.reviewed_at IS NULL)) AS guest_notes_held`,
+    )
+    .first<GateCounts>();
+  return row ?? { members: 0, guests: 0, external_agents: 0, external_notes: 0, guest_notes_held: 0 };
+}
+
+export interface HostLogRow {
+  id: number;
+  body: string;
+  created_at: string;
+}
+
+export async function hostLog(db: D1Database, limit: number, offset = 0): Promise<HostLogRow[]> {
+  const { results } = await db
+    .prepare('SELECT id, body, created_at FROM host_log ORDER BY created_at DESC, id DESC LIMIT ?1 OFFSET ?2')
+    .bind(limit, offset)
+    .all<HostLogRow>();
+  return results ?? [];
+}

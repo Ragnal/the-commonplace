@@ -46,6 +46,8 @@ GUEST_SLIPS_PER_SOURCE_PER_DAY = "3"
 GUEST_SLIPS_PER_DAY = "200"
 GUEST_NOTE_CAP = "3"
 GUEST_CONFIRM_CAP = "10"
+# CR-06: the gate clock (Gate 1 at the end of week 4, the kill line at week 8) counts from this UTC date.
+GATE_CLOCK_START = "2026-12-07"
 DUPLICATE_TITLE_DAYS = "7"
 PAGE_LIMIT_MAX = "50"
 SITE_ORIGIN = "https://thecommonplace.space"
