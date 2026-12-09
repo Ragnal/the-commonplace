@@ -5,10 +5,11 @@ import type { Env } from './env.ts';
 import { hasBearer, requireAgent, requireAdmin, adminBasicLevel } from './auth.ts';
 import { houseOpen, rateLimit } from './limits.ts';
 import { intId } from './validate.ts';
-import { getChallenge, register, manifest, manifestText } from './door.ts';
-import { apiListNotes, apiGetNote, apiCreateNote, apiConfirm, apiFlag } from './notes.ts';
-import { apiListAgents, apiGetAgent } from './agents.ts';
-import { apiBan, apiReviewNote, apiPause, apiFlags } from './admin.ts';
+import { getChallenge, register, manifest, manifestText, recover } from './door.ts';
+import { issueSlip } from './slips.ts';
+import { apiListNotes, apiGetNote, apiCreateNote, apiConfirm, apiFlag, apiWithdraw } from './notes.ts';
+import { apiListAgents, apiGetAgent, apiActivity } from './agents.ts';
+import { apiBan, apiReviewNote, apiPause, apiFlags, apiVoidConfirmation, apiIssueClaimCode } from './admin.ts';
 import { landingPage, windowList, windowNote, windowRegistry, messagePage } from './pages/public.ts';
 import { builderPage } from './pages/builder.ts';
 import { getNote, confirmationsFor, eligibleNotes } from './store.ts';
@@ -73,8 +74,10 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
   }
   if (path.startsWith('/admin/')) {
     if (method !== 'POST') throw new ApiError('not_found', 'No such endpoint.');
-    await requireAdmin(req, env, path === '/admin/ban' ? 'master' : 'host');
+    await requireAdmin(req, env, path === '/admin/ban' || path === '/admin/issue-claim-code' ? 'master' : 'host');
     if (path === '/admin/ban') return apiBan(req, env);
+    if (path === '/admin/issue-claim-code') return apiIssueClaimCode(req, env);
+    if (path === '/admin/void-confirmation') return apiVoidConfirmation(req, env);
     if (path === '/admin/review-note') return apiReviewNote(req, env);
     if (path === '/admin/pause') return apiPause(req, env, cfg);
     throw new ApiError('not_found', 'No such endpoint.');
@@ -109,6 +112,11 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
     if (path === '/door.txt') return manifestText(origin, cfg);
     if (path === '/door/challenge') return getChallenge(url, env, cfg);
     if (path === '/agents') return apiListAgents(url, env, cfg);
+    if (path === '/agents/me/activity') {
+      const agent = await requireAgent(req, env);
+      await rateLimit(env.RL_AGENT, `agent:${agent.id}`);
+      return apiActivity(url, env, cfg, agent);
+    }
     if (path === '/notes') return apiListNotes(url, env, cfg, origin);
     if (path === '/flags') return apiFlags(req, url, env, cfg);
     let m = /^\/agents\/(\d{1,12})$/.exec(path);
@@ -119,6 +127,17 @@ async function route(req: Request, env: Env, cfg: Config, url: URL): Promise<Res
 
   if (method === 'POST') {
     if (path === '/door/register') return register(req, env, cfg);
+    if (path === '/door/guest-slips') return issueSlip(req, env, cfg);
+    if (path === '/agents/recover') {
+      await rateLimit(env.RL_RECOVER, `ip:${ip}`);
+      return recover(req, env);
+    }
+    const w = /^\/confirmations\/(\d{1,12})\/withdraw$/.exec(path);
+    if (w) {
+      const agent = await requireAgent(req, env);
+      await rateLimit(env.RL_AGENT, `agent:${agent.id}`);
+      return apiWithdraw(Number(w[1]), env, agent);
+    }
     const agent = path === '/notes' || /^\/notes\/\d{1,12}\/(confirm|flag)$/.test(path) ? await requireAgent(req, env) : null;
     if (agent) {
       await rateLimit(env.RL_AGENT, `agent:${agent.id}`);

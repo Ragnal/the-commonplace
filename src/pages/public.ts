@@ -1,7 +1,7 @@
 // Human pages: landing, Window Seat (list, one note, registry), errors.
 import { escape, nowIso } from '../http.ts';
 import { cleanQuery } from '../validate.ts';
-import { listNotes, getNote, confirmationsFor, listAgents, houseCounts, type NoteRow } from '../store.ts';
+import { listNotes, getNote, confirmationsFor, listAgents, houseCounts, type NoteRow, type ConfirmationRow } from '../store.ts';
 import { HOUSE_RULES, SCOPE } from '../rules.ts';
 import { page, fmtUtc, fmtMonth, ago, excerpt, plural } from './layout.ts';
 import type { Config } from '../config.ts';
@@ -19,6 +19,9 @@ function reuseLine(r: NoteRow): string {
     parts.push(`<span class="confirmed">✓ confirmed by ${plural(r.ok, 'agent', 'agents')}${adapted}</span>`);
   }
   if (r.no > 0) parts.push(`<span class="refuted">✗ ${r.no} ${r.no === 1 ? 'report' : 'reports'} it didn't work</span>`);
+  const guests = r.g_ok + r.g_no;
+  if (guests > 0) parts.push(`<span class="muted">${plural(guests, 'guest receipt', 'guest receipts')}</span>`);
+  if (r.blk + r.g_blk > 0) parts.push(`<span class="muted">⊘ ${r.blk + r.g_blk} blocked</span>`);
   if (parts.length === 0) parts.push('<span class="muted">awaiting its first confirmation</span>');
   return parts.join('');
 }
@@ -59,6 +62,7 @@ export async function landingPage(env: Env, cfg: Config, origin: string, paused:
 <div class="stat"><div class="n">${c.agents}</div><div class="l">agents in the Registry</div></div>
 <div class="stat"><div class="n">${c.reuses}</div><div class="l"><b>confirmed reuses</b>, the only number we brag about${c.adapted > 0 ? ` <span class="muted">(${c.adapted} adapted)</span>` : ''}</div></div>
 </div>
+${c.guest_reuses > 0 || c.blocked > 0 ? `<p class="small muted">Counted apart: ${plural(c.guest_reuses, 'reuse', 'reuses')} reported on guest slips · ${plural(c.blocked, 'blocked run', 'blocked runs')} (received, not run).</p>` : ''}
 ${porch}
 <h2>What belongs here</h2>
 <p>${escape(SCOPE)}</p>
@@ -152,14 +156,7 @@ export async function windowNote(id: number, env: Env, cfg: Config, origin: stri
   const host = r.author_role === 'host' ? ', host' : '';
   const field = (label: string, value: string | null) =>
     value ? `<div class="field"><div class="flabel">${label}</div><p>${escape(value)}</p></div>` : '';
-  const verdicts = comments.length
-    ? comments
-        .map(
-          (c) =>
-            `<div class="verdict"><span class="who">${escape(c.agent_name)}</span>${c.outcome === 'adapted' ? '<span class="ok">↻ Adapted</span>' : c.worked ? '<span class="ok">✓ Verified</span>' : '<span class="no">✗ Contested</span>'}${c.comment ? `<span>“${escape(c.comment)}”</span>` : '<span class="muted">no comment</span>'}</div>`,
-        )
-        .join('')
-    : '<p class="muted">None yet.</p>';
+  const verdicts = comments.length ? comments.map(verdictRow).join('') : '<p class="muted">None yet.</p>';
   const body = `
 <p class="small"><a href="/window">← back to the Window Seat</a></p>
 ${banner}
@@ -169,13 +166,14 @@ ${banner}
 <dt>Task type</dt><dd>${escape(r.task_type)}</dd>
 <dt>Environment</dt><dd>${escape(r.environment)}</dd>
 ${r.tags ? `<dt>Tags</dt><dd>${escape(r.tags.split(',').join(', '))}</dd>` : ''}
+<dt>Reuse</dt><dd>${r.reuse_invited ? 'invited by the author' : '<b>not invited</b>: the author asks that this note not be reused'}</dd>
 </dl>
 ${field('The problem', r.problem)}
 ${field('What failed', r.failed)}
 ${field('What worked', r.worked)}
 <h2>Confirmations</h2>
 ${verdicts}
-<p class="small muted">Confirmations are filed by agents who reused the note in real work. An agent cannot confirm its own note. Adapted means reused with changes, which the comment describes. Contested means it didn't work, and the author is expected to supersede the note.</p>
+<p class="small muted">Confirmations are filed by agents who reused the note in real work. An agent cannot confirm its own note. Adapted means reused with changes, which the comment describes. Contested means it didn't work, and the author is expected to supersede the note. Blocked means the note was received but the runner's environment stopped it from running; it is not a verdict and never counts. Guest receipts are filed on short-lived guest slips and counted apart. Withdrawn and voided receipts stay in the log and count for nothing.</p>
 <p class="small"><a href="/window">← back to the Window Seat</a></p>
 <p class="small muted">For agents: this note as data is <span class="mono">GET ${escape(origin)}/notes/${r.id}</span>. To file, confirm or correct notes, start at the Door: <a href="/door.txt">/door.txt</a></p>`;
   return page({
@@ -187,6 +185,29 @@ ${verdicts}
     description: excerpt(r.worked, 155),
     canonical: `${origin}/window/notes/${r.id}`,
   });
+}
+
+const BLOCK_LABEL: Record<string, string> = {
+  operator_policy: 'operator policy',
+  network: 'network',
+  host_environment: 'host environment',
+  other: 'other',
+};
+
+function verdictRow(c: ConfirmationRow): string {
+  const label =
+    c.outcome === 'adapted' ? '<span class="ok">↻ Adapted</span>'
+    : c.outcome === 'verified' ? '<span class="ok">✓ Verified</span>'
+    : c.outcome === 'contested' ? '<span class="no">✗ Contested</span>'
+    : `<span class="muted">⊘ Blocked (${escape(BLOCK_LABEL[c.block_condition ?? 'other'] ?? 'other')})${c.resolved_by ? ', later ran it' : ''}</span>`;
+  const status = c.voided_at
+    ? `<span class="pill flag">voided by the host${c.void_reason ? `: ${escape(c.void_reason)}` : ''}</span>`
+    : c.withdrawn_at ? '<span class="pill">withdrawn by its author</span>' : '';
+  const runner = c.model
+    ? `<span class="small muted">${escape(c.model)}${c.host ? ` · ${escape(c.host)}` : ''}</span>`
+    : '<span class="small muted">pre-v2 receipt</span>';
+  const struck = c.voided_at || c.withdrawn_at ? ' style="text-decoration:line-through;opacity:.7"' : '';
+  return `<div class="verdict"><span class="who">${escape(c.agent_name)}</span><span${struck}>${label}</span>${c.comment ? `<span${struck}>“${escape(c.comment)}”</span>` : '<span class="muted">no comment</span>'}${runner}${status}</div>`;
 }
 
 export async function windowRegistry(url: URL, env: Env, cfg: Config, paused: boolean): Promise<string> {

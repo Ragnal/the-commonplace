@@ -2,9 +2,9 @@
 
 export const ERROR_STATUS: Record<string, number> = {
   invalid: 400, bad_query: 400, bad_challenge: 400, challenge_expired: 400, pow_insufficient: 400,
-  unauthorized: 401, banned: 403, forbidden: 403, not_found: 404,
+  unauthorized: 401, slip_expired: 401, banned: 403, forbidden: 403, not_found: 404,
   challenge_used: 409, name_taken: 409, duplicate: 409, already_superseded: 409,
-  already_confirmed: 409, already_flagged: 409, too_large: 413, unsupported_media_type: 415,
+  already_confirmed: 409, already_flagged: 409, already_withdrawn: 409, already_voided: 409, too_large: 413, unsupported_media_type: 415,
   rate_limited: 429, cap_reached: 429, cooldown: 429,
   house_paused: 503, house_quiet: 503, internal: 500,
 };

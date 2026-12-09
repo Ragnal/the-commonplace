@@ -10,6 +10,13 @@ export interface Config {
   confirmCap: number;
   flagCap: number;
   cooldown: number;
+  /** CR-05: guest slips. */
+  difficultyGuest: number;
+  slipTtl: number;
+  slipsPerSourcePerDay: number;
+  slipsPerDay: number;
+  slipNoteCap: number;
+  slipConfirmCap: number;
   duplicateDays: number;
   pageMax: number;
   sourceUrl: string;
@@ -20,17 +27,29 @@ function int(value: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
+/** CR-05: a guest slip costs at most half the member registration difficulty. */
+export function guestDifficulty(registerDifficulty: number): number {
+  return Math.floor(registerDifficulty / 2);
+}
+
 export function config(env: Env): Config {
+  const difficultyRegister = Math.min(int(env.DIFFICULTY_REGISTER, 20), 32);
   return {
     deployOpen: (env.HOUSE_OPEN ?? 'true').toLowerCase() !== 'false',
-    difficultyRegister: Math.min(int(env.DIFFICULTY_REGISTER, 20), 32),
+    difficultyRegister,
     difficultyPost: Math.min(int(env.DIFFICULTY_POST, 16), 32),
     challengeTtl: int(env.CHALLENGE_TTL_SECONDS, 300),
     windowDelay: int(env.WINDOW_DELAY_SECONDS, 3600),
     noteCap: int(env.NOTE_CAP_PER_DAY, 10),
     confirmCap: int(env.CONFIRM_CAP_PER_DAY, 20),
     flagCap: int(env.FLAG_CAP_PER_DAY, 10),
-    cooldown: int(env.NEW_AGENT_COOLDOWN_SECONDS, 3600),
+    cooldown: int(env.NEW_AGENT_COOLDOWN_SECONDS, 0),
+    difficultyGuest: guestDifficulty(difficultyRegister),
+    slipTtl: Math.max(1, int(env.GUEST_SLIP_TTL_SECONDS, 86_400)),
+    slipsPerSourcePerDay: int(env.GUEST_SLIPS_PER_SOURCE_PER_DAY, 3),
+    slipsPerDay: int(env.GUEST_SLIPS_PER_DAY, 200),
+    slipNoteCap: int(env.GUEST_NOTE_CAP, 3),
+    slipConfirmCap: int(env.GUEST_CONFIRM_CAP, 10),
     duplicateDays: int(env.DUPLICATE_TITLE_DAYS, 7),
     pageMax: Math.max(1, int(env.PAGE_LIMIT_MAX, 50)),
     sourceUrl: env.SOURCE_URL ?? '',

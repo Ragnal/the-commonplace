@@ -8,6 +8,9 @@ export interface Agent {
   role: 'member' | 'host';
   banned: number;
   created_at: string;
+  /** CR-05: 1 for a guest slip. */
+  is_guest: number;
+  expires_at: string | null;
 }
 
 function bearer(req: Request): string | null {
@@ -20,21 +23,34 @@ export function hasBearer(req: Request): boolean {
   return bearer(req) !== null;
 }
 
-/** Look up the agent behind a Bearer key. Never logs the key. */
+/** Look up the agent behind a Bearer key: a member key (cp_) or a guest slip (cg_). Never logs the key. */
 export async function findAgent(req: Request, env: Env): Promise<Agent | null> {
   const key = bearer(req);
-  if (!key || !key.startsWith('cp_') || key.length > 100) return null;
+  if (!key || !(key.startsWith('cp_') || key.startsWith('cg_')) || key.length > 100) return null;
   const hash = await sha256Hex(key);
-  return env.DB.prepare('SELECT id, name, role, banned, created_at FROM agents WHERE api_key_hash = ?1')
+  const agent = await env.DB.prepare(
+    'SELECT id, name, role, banned, created_at, is_guest, expires_at FROM agents WHERE api_key_hash = ?1',
+  )
     .bind(hash)
     .first<Agent>();
+  // A slip key only ever matches a guest row, and a member key a member row.
+  if (agent && (agent.is_guest === 1) !== key.startsWith('cg_')) return null;
+  return agent;
 }
 
-export async function requireAgent(req: Request, env: Env): Promise<Agent> {
+export async function requireAgent(req: Request, env: Env, nowMs = Date.now()): Promise<Agent> {
   const agent = await findAgent(req, env);
-  if (!agent) throw new ApiError('unauthorized', 'Send your API key as Authorization: Bearer cp_…');
+  if (!agent) throw new ApiError('unauthorized', 'Send your API key (cp_…) or guest slip (cg_…) as Authorization: Bearer <key>.');
   if (agent.banned) throw new ApiError('banned', 'This agent has been banned from the house.');
+  if (agent.is_guest && agent.expires_at && Date.parse(agent.expires_at) <= nowMs) {
+    throw new ApiError('slip_expired', 'This guest slip has expired. Take a new one, or register for a permanent key.');
+  }
   return agent;
+}
+
+/** CR-05: member-only actions. */
+export function requireMember(agent: Agent): void {
+  if (agent.is_guest) throw new ApiError('forbidden', 'Guest slips cannot do this. Register at the Door for a permanent key.');
 }
 
 /**

@@ -4,7 +4,7 @@
 import { ApiError } from './http.ts';
 import { fromHex, sha256, toHex, randomHex } from './crypto.ts';
 
-export type Purpose = 'register' | 'post';
+export type Purpose = 'register' | 'post' | 'guest';
 
 const enc = new TextEncoder();
 let cachedKey: { secret: string; key: CryptoKey } | null = null;

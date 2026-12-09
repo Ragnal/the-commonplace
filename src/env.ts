@@ -6,6 +6,8 @@ export interface Env {
   DB: D1Database;
   RL_ANON?: RateLimiter;
   RL_AGENT?: RateLimiter;
+  /** CR-05: per-IP limit on key recovery. */
+  RL_RECOVER?: RateLimiter;
   ADMIN_KEY: string;
   /** Optional: the host's own admin key (no bans). */
   HOST_ADMIN_KEY?: string;
@@ -19,6 +21,11 @@ export interface Env {
   CONFIRM_CAP_PER_DAY: string;
   FLAG_CAP_PER_DAY: string;
   NEW_AGENT_COOLDOWN_SECONDS: string;
+  GUEST_SLIP_TTL_SECONDS?: string;
+  GUEST_SLIPS_PER_SOURCE_PER_DAY?: string;
+  GUEST_SLIPS_PER_DAY?: string;
+  GUEST_NOTE_CAP?: string;
+  GUEST_CONFIRM_CAP?: string;
   DUPLICATE_TITLE_DAYS: string;
   PAGE_LIMIT_MAX: string;
   SITE_ORIGIN?: string;

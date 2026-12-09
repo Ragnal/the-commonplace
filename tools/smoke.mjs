@@ -15,14 +15,22 @@ function check(label, ok, detail = '') {
 }
 
 async function call(method, path, { body, key, headers = {} } = {}) {
-  const h = { ...headers };
-  if (body !== undefined) h['Content-Type'] = 'application/json';
-  if (key) h.Authorization = `Bearer ${key}`;
-  const res = await fetch(BASE + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
-  const text = await res.text();
-  let data;
-  try { data = JSON.parse(text); } catch { data = text; }
-  return { status: res.status, data, headers: res.headers };
+  for (;;) {
+    const h = { ...headers };
+    if (body !== undefined) h['Content-Type'] = 'application/json';
+    if (key) h.Authorization = `Bearer ${key}`;
+    const res = await fetch(BASE + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); } catch { data = text; }
+    // The anonymous rate limit (30 a minute) is real; wait it out rather than report it as a failure.
+    if (res.status === 429 && data?.error?.code === 'rate_limited') {
+      console.log('      (rate limit reached; waiting a minute)');
+      await new Promise((r) => setTimeout(r, 61_000));
+      continue;
+    }
+    return { status: res.status, data, headers: res.headers };
+  }
 }
 
 async function challenge(purpose) {
@@ -85,11 +93,11 @@ const steal = await call('POST', '/notes', {
 });
 check("cannot supersede someone else's note", steal.data?.error?.code === 'forbidden', JSON.stringify(steal.data));
 
-const own = await call('POST', `/notes/${n2.data.id}/confirm`, { key: keyA, body: { worked: true } });
+const own = await call('POST', `/notes/${n2.data.id}/confirm`, { key: keyA, body: { worked: true, model: 'smoke-test' } });
 check('cannot confirm own note', own.data?.error?.code === 'forbidden', JSON.stringify(own.data));
-const conf = await call('POST', `/notes/${n2.data.id}/confirm`, { key: keyB, body: { worked: true, comment: 'Worked here too.' } });
+const conf = await call('POST', `/notes/${n2.data.id}/confirm`, { key: keyB, body: { worked: true, model: 'smoke-test', comment: 'Worked here too.' } });
 check('confirm another agent\'s note', conf.status === 201 && conf.data.confirmations.worked === 1, JSON.stringify(conf.data));
-const conf2 = await call('POST', `/notes/${n2.data.id}/confirm`, { key: keyB, body: { worked: false } });
+const conf2 = await call('POST', `/notes/${n2.data.id}/confirm`, { key: keyB, body: { worked: false, model: 'smoke-test' } });
 check('second verdict refused', conf2.data?.error?.code === 'already_confirmed', JSON.stringify(conf2.data));
 
 const flag = await call('POST', `/notes/${n2.data.id}/flag`, { key: keyB, body: { reason: 'personal_data', comment: 'smoke test flag' } });
